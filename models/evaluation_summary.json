@@ -1,0 +1,258 @@
+{
+  "sentiment_metrics": {
+    "raw_reviews": 50000,
+    "unique_reviews": 49582,
+    "train_samples": 39665,
+    "test_samples": 9917,
+    "accuracy": 0.9087,
+    "f1_score": 0.9103
+  },
+  "movie_count": 92953,
+  "recent_movies_2024_plus": 8045,
+  "sentiment_examples": [
+    {
+      "review": "An incredible film with great acting, strong emotions, and a brilliant ending!",
+      "predicted": "positive",
+      "confidence": 0.997
+    },
+    {
+      "review": "The movie was boring, slow, and a complete waste of two hours.",
+      "predicted": "negative",
+      "confidence": 0.9957
+    },
+    {
+      "review": "This movie was not good at all.",
+      "predicted": "negative",
+      "confidence": 0.9777
+    },
+    {
+      "review": "Visual effects were nice, I really enjoyed every minute of it.",
+      "predicted": "positive",
+      "confidence": 0.7913
+    }
+  ],
+  "recommendation_examples": {
+    "Avatar": [
+      {
+        "title": "Avatar: Fire and Ash",
+        "year": "2025",
+        "genres": "Science Fiction, Adventure, Fantasy",
+        "cosine_similarity": 0.5205,
+        "genre_match": 0.9025
+      },
+      {
+        "title": "Avatar: The Way of Water",
+        "year": "2022",
+        "genres": "Action, Adventure, Science Fiction",
+        "cosine_similarity": 0.5144,
+        "genre_match": 0.845
+      },
+      {
+        "title": "The Man Who Saved the World (1982)",
+        "year": "1982",
+        "genres": "Science Fiction, Action, Adventure, Fantasy",
+        "cosine_similarity": 0.4992,
+        "genre_match": 1.0
+      },
+      {
+        "title": "The 25th Reich",
+        "year": "2012",
+        "genres": "Action, Adventure, Fantasy, Science Fiction",
+        "cosine_similarity": 0.4966,
+        "genre_match": 1.0
+      },
+      {
+        "title": "Sumuru",
+        "year": "2003",
+        "genres": "Science Fiction, Fantasy, Adventure, Action",
+        "cosine_similarity": 0.495,
+        "genre_match": 1.0
+      }
+    ],
+    "Spider-Man (2002)": [
+      {
+        "title": "Spider-Man 2",
+        "year": "2004",
+        "genres": "Action, Adventure, Science Fiction",
+        "cosine_similarity": 0.5791,
+        "genre_match": 0.8036
+      },
+      {
+        "title": "Spider-Man 3",
+        "year": "2007",
+        "genres": "Action, Adventure, Science Fiction",
+        "cosine_similarity": 0.5554,
+        "genre_match": 0.8036
+      },
+      {
+        "title": "The Amazing Spider-Man 2",
+        "year": "2014",
+        "genres": "Action, Adventure, Science Fiction",
+        "cosine_similarity": 0.5413,
+        "genre_match": 0.8036
+      },
+      {
+        "title": "Spider-Man: No Way Home",
+        "year": "2021",
+        "genres": "Action, Adventure, Science Fiction",
+        "cosine_similarity": 0.539,
+        "genre_match": 0.8036
+      },
+      {
+        "title": "Atom Man vs. Superman",
+        "year": "1950",
+        "genres": "Action, Science Fiction",
+        "cosine_similarity": 0.5295,
+        "genre_match": 1.0
+      }
+    ],
+    "The Dark Knight": [
+      {
+        "title": "The Dark Knight Rises",
+        "year": "2012",
+        "genres": "Action, Crime, Drama, Thriller",
+        "cosine_similarity": 0.6523,
+        "genre_match": 1.0
+      },
+      {
+        "title": "Batman Begins",
+        "year": "2005",
+        "genres": "Drama, Crime, Action",
+        "cosine_similarity": 0.5695,
+        "genre_match": 0.8637
+      },
+      {
+        "title": "Q & A",
+        "year": "1990",
+        "genres": "Action, Thriller, Crime",
+        "cosine_similarity": 0.5169,
+        "genre_match": 0.9456
+      },
+      {
+        "title": "Death Wish 3",
+        "year": "1985",
+        "genres": "Action, Crime, Drama, Thriller",
+        "cosine_similarity": 0.5139,
+        "genre_match": 1.0
+      },
+      {
+        "title": "The Punisher (1989)",
+        "year": "1989",
+        "genres": "Action, Crime, Drama, Thriller",
+        "cosine_similarity": 0.5117,
+        "genre_match": 1.0
+      }
+    ],
+    "Dune: Part Two": [
+      {
+        "title": "Dune (2021)",
+        "year": "2021",
+        "genres": "Science Fiction, Adventure",
+        "cosine_similarity": 0.6583,
+        "genre_match": 1.0
+      },
+      {
+        "title": "Dune (1984)",
+        "year": "1984",
+        "genres": "Action, Science Fiction, Adventure",
+        "cosine_similarity": 0.5332,
+        "genre_match": 0.8604
+      },
+      {
+        "title": "The Last Journey (2021)",
+        "year": "2021",
+        "genres": "Science Fiction, Adventure",
+        "cosine_similarity": 0.5139,
+        "genre_match": 1.0
+      },
+      {
+        "title": "Star Wars: Episode III - Revenge of the Sith",
+        "year": "2005",
+        "genres": "Adventure, Action, Science Fiction",
+        "cosine_similarity": 0.4971,
+        "genre_match": 0.8604
+      },
+      {
+        "title": "Cosmoball",
+        "year": "2020",
+        "genres": "Science Fiction, Adventure",
+        "cosine_similarity": 0.4959,
+        "genre_match": 1.0
+      }
+    ],
+    "Inside Out 2 (2024)": [
+      {
+        "title": "Inside Out (2015)",
+        "year": "2015",
+        "genres": "Animation, Family, Adventure, Drama, Comedy",
+        "cosine_similarity": 0.6631,
+        "genre_match": 0.9662
+      },
+      {
+        "title": "The Angry Birds Movie",
+        "year": "2016",
+        "genres": "Animation, Adventure, Comedy, Family",
+        "cosine_similarity": 0.4985,
+        "genre_match": 1.0
+      },
+      {
+        "title": "101 Dalmatians II: Patch's London Adventure",
+        "year": "2003",
+        "genres": "Family, Animation, Adventure, Comedy",
+        "cosine_similarity": 0.4819,
+        "genre_match": 1.0
+      },
+      {
+        "title": "The SpongeBob SquarePants Movie",
+        "year": "2004",
+        "genres": "Family, Comedy, Adventure, Animation",
+        "cosine_similarity": 0.4816,
+        "genre_match": 1.0
+      },
+      {
+        "title": "Marmaduke (2022)",
+        "year": "2022",
+        "genres": "Animation, Family, Comedy, Adventure",
+        "cosine_similarity": 0.4815,
+        "genre_match": 1.0
+      }
+    ],
+    "Oppenheimer": [
+      {
+        "title": "The Day After Trinity",
+        "year": "1981",
+        "genres": "Documentary, History",
+        "cosine_similarity": 0.5546,
+        "genre_match": 0.7408
+      },
+      {
+        "title": "Hiroshima (1953)",
+        "year": "1953",
+        "genres": "Drama, History",
+        "cosine_similarity": 0.5483,
+        "genre_match": 1.0
+      },
+      {
+        "title": "To End All War: Oppenheimer & the Atomic Bomb",
+        "year": "2023",
+        "genres": "Documentary, History",
+        "cosine_similarity": 0.5466,
+        "genre_match": 0.7408
+      },
+      {
+        "title": "S\u00fcss, the Jew",
+        "year": "1940",
+        "genres": "Drama, History",
+        "cosine_similarity": 0.5464,
+        "genre_match": 1.0
+      },
+      {
+        "title": "Fat Man and Little Boy",
+        "year": "1989",
+        "genres": "Drama, History, War",
+        "cosine_similarity": 0.5459,
+        "genre_match": 0.7138
+      }
+    ]
+  }
+}
