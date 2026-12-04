@@ -1,6 +1,15 @@
 .http-forge
-.streamlit
+.streamlit/*
+!.streamlit/config.toml
 __pycache__
+.env
+.env.*
+!.env.example
+.venv/
+.unlazy/
+/data/
+/docs/
 main.ipynb
 STUDY_GUIDE_AR.md
+STUDY_GUIDE_AR.pdf
 Movie_Recommender_Presentation.pptx

@@ -1,656 +1,566 @@
-import html
-import json
-import pickle
-from pathlib import Path
+"""Streamlit entry point for film discovery, reviews, and recommendations."""
 
-import pandas as pd
+from datetime import date
+from functools import partial
+from html import escape
+
 import streamlit as st
 
-from recommender import get_recommendations, predict_sentiment, search_movie_titles
-
-BASE_DIR = Path(__file__).resolve().parent
-MODELS_DIR = BASE_DIR / "models"
-
-st.set_page_config(
-    page_title="Film Recommender",
-    layout="wide",
+from app_services import analyze_review, evaluation_summary, load_legacy, load_live, load_sentiment, recommend
+from catalog import CatalogError, MovieFilters
+from personal_ui import personal_step, render_personal
+from title_search import has_arabic
+from ui_components import (
+    bidi, catalog_loading, heading, install_styles, render_cards, render_credits, render_details, render_hero,
+    render_masthead,
 )
-
-CUSTOM_CSS = """<style>
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Source+Sans+3:wght@400;500;600;700&display=swap');
-:root {
-  --bg-page: #0E1015;
-  --bg-surface: #161922;
-  --bg-subtle: #1F2430;
-  --border: #2A303E;
-  --ink: #F1F3F7;
-  --muted: #9BA3B4;
-  --accent: #C93B58;
-  --accent-hover: #DE4D6B;
-  --pos-bg: #0D2920;
-  --pos-ink: #6EE7B7;
-  --pos-border: #1A4D3B;
-  --neg-bg: #2C1217;
-  --neg-ink: #FCA5A5;
-  --neg-border: #5E212B;
-}
-html, body, .stApp, [class*="css"] {
-  font-family: 'Source Sans 3', -apple-system, BlinkMacSystemFont, sans-serif;
-  color: var(--ink);
-  background-color: var(--bg-page);
-}
-#MainMenu, footer, header[data-testid="stHeader"] {
-  display: none !important;
-}
-.block-container {
-  max-width: 1100px;
-  padding-top: 2.2rem !important;
-  padding-bottom: 4rem;
-}
-.masthead {
-  border-bottom: 2px solid var(--accent);
-  padding-bottom: 1rem;
-  margin-bottom: 1.5rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-}
-.masthead > div:first-child {
-  flex: 1 1 360px;
-  min-width: 0;
-}
-.stMarkdown h1.masthead-title, h1.masthead-title, .masthead-title span {
-  font-family: 'Instrument Serif', Georgia, serif !important;
-  font-size: 2.85rem !important;
-  font-weight: 400 !important;
-  line-height: 1.05 !important;
-  color: var(--ink) !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  letter-spacing: -0.01em !important;
-}
-.masthead-sub {
-  font-size: 0.98rem;
-  color: var(--muted);
-  margin: 0.35rem 0 0 0;
-}
-.masthead-count {
-  font-size: 0.9rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-[data-testid="stHeaderActionElements"] {
-  display: none !important;
-}
-.stTabs [data-baseweb="tab-list"] {
-  gap: 2rem;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 1.5rem;
-}
-.stTabs [data-baseweb="tab"] {
-  font-family: 'Source Sans 3', sans-serif;
-  font-weight: 600;
-  font-size: 0.98rem;
-  color: var(--muted);
-  padding: 0.6rem 0.1rem;
-  background: transparent;
-}
-.stTabs [aria-selected="true"] {
-  color: var(--accent) !important;
-}
-.stTabs [data-baseweb="tab-highlight"] {
-  background-color: var(--accent) !important;
-}
-.stMarkdown h2.section-heading, .stMarkdown h3.section-heading, h2.section-heading, h3.section-heading, .section-heading span {
-  font-family: 'Instrument Serif', Georgia, serif !important;
-  font-size: 1.6rem !important;
-  font-weight: 400 !important;
-  color: var(--ink) !important;
-  margin: 0 0 0.75rem 0 !important;
-  padding: 0 !important;
-}
-div.stButton > button[kind="primary"] {
-  background-color: var(--accent);
-  border: 1px solid var(--accent);
-  color: #FFFFFF;
-  font-weight: 600;
-  border-radius: 6px;
-  padding: 0.55rem 1.2rem;
-  transition: background-color 150ms ease;
-}
-div.stButton > button[kind="primary"]:hover {
-  background-color: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-div.stButton > button[kind="secondary"] {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border);
-  color: var(--ink);
-  font-weight: 500;
-  border-radius: 6px;
-}
-div.stButton > button[kind="secondary"]:hover {
-  background-color: var(--bg-subtle);
-  border-color: var(--accent);
-  color: var(--ink);
-}
-.preview-sheet {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 1.25rem;
-  display: flex;
-  gap: 1.2rem;
-  align-items: flex-start;
-}
-.poster-box {
-  width: 122px;
-  min-width: 122px;
-  height: 183px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  position: relative;
-}
-.poster-box img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.poster-fallback {
-  width: 100%;
-  height: 100%;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 0.5rem;
-  font-size: 0.78rem;
-  color: var(--muted);
-  background: var(--bg-subtle);
-}
-.stMarkdown h3.film-title, .preview-sheet .film-title, h3.film-title, .film-title span {
-  font-family: 'Instrument Serif', Georgia, serif !important;
-  font-size: 1.8rem !important;
-  font-weight: 400 !important;
-  line-height: 1.12 !important;
-  margin: 0 0 0.35rem 0 !important;
-  padding: 0 !important;
-  color: var(--ink) !important;
-}
-.film-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.9rem;
-  font-size: 0.88rem;
-  color: var(--muted);
-  margin-bottom: 0.65rem;
-  font-variant-numeric: tabular-nums;
-}
-.genre-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-bottom: 0.75rem;
-}
-.genre-tag {
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--ink);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.14rem 0.5rem;
-}
-.film-overview {
-  font-size: 0.94rem;
-  line-height: 1.55;
-  color: #D2D7E2;
-  margin: 0;
-}
-.verdict-box {
-  border-radius: 6px;
-  padding: 1rem 1.2rem;
-  margin: 1rem 0 1.4rem 0;
-  border: 1px solid;
-}
-.verdict-pos {
-  background: var(--pos-bg);
-  border-color: var(--pos-border);
-  color: var(--pos-ink);
-}
-.verdict-neg {
-  background: var(--neg-bg);
-  border-color: var(--neg-border);
-  color: var(--neg-ink);
-}
-.verdict-title {
-  font-weight: 700;
-  font-size: 1.05rem;
-  margin: 0 0 0.2rem 0;
-}
-.verdict-desc {
-  font-size: 0.94rem;
-  margin: 0;
-}
-.rec-list {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.rec-row {
-  display: flex;
-  gap: 1.15rem;
-  padding: 1.1rem 1.25rem;
-  border-bottom: 1px solid var(--border);
-  align-items: flex-start;
-}
-.rec-row:last-child {
-  border-bottom: none;
-}
-.rec-poster {
-  width: 78px;
-  min-width: 78px;
-  height: 117px;
-  border-radius: 4px;
-  overflow: hidden;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-}
-.rec-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.rec-body {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.rec-title-line {
-  display: flex;
-  align-items: baseline;
-  gap: 0.55rem;
-  margin-bottom: 0.25rem;
-  flex-wrap: wrap;
-}
-.rec-rank {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-.rec-title {
-  font-family: 'Instrument Serif', Georgia, serif;
-  font-size: 1.42rem;
-  line-height: 1.15;
-  color: var(--ink);
-}
-.rec-scores {
-  width: 185px;
-  min-width: 185px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.score-main {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--accent);
-  line-height: 1.1;
-}
-.score-label {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin-bottom: 0.45rem;
-}
-.score-bar-track {
-  width: 100%;
-  height: 6px;
-  background: var(--bg-subtle);
-  border-radius: 3px;
-  overflow: hidden;
-  margin-bottom: 0.45rem;
-}
-.score-bar-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 3px;
-}
-.score-sub {
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-@media (max-width: 760px) {
-  .preview-sheet, .rec-row {
-    flex-direction: column;
-  }
-  .rec-scores {
-    width: 100%;
-    text-align: left;
-  }
-}
-</style>"""
+from ui_text import COPY, translate
 
 
-@st.cache_resource
-def load_artifacts():
-    required = [
-        MODELS_DIR / "sentiment_vectorizer.pkl",
-        MODELS_DIR / "sentiment_model.pkl",
-        MODELS_DIR / "movies_clean.pkl",
-        MODELS_DIR / "movies_tfidf_matrix.pkl",
-        MODELS_DIR / "movies_genre_matrix.pkl",
-        MODELS_DIR / "evaluation_summary.json",
-    ]
-    if not all(path.exists() for path in required):
+DISCOVER_DEFAULTS = {
+    "catalog_query": "",
+    "catalog_sort": "relevance",
+    "filter_genres": [],
+    "filter_country": None,
+    "filter_year_from": None,
+    "filter_year_to": None,
+    "filter_min_rating": None,
+    "filter_cert_country": "US",
+    "filter_certification": None,
+    "filter_spoken_language": None,
+    "filter_original_language": None,
+    "filter_popularity": None,
+    "filter_date_from": None,
+    "filter_date_to": None,
+}
+LOCAL_FILTERS = {
+    "filter_genres", "filter_year_from", "filter_year_to",
+    "filter_popularity", "filter_date_from", "filter_date_to",
+}
+SORTS = ("popularity.desc", "primary_release_date.desc", "title.asc")
+LIVE_ERRORS = {"auth", "rate_limit", "network", "unavailable"}
+
+
+def allowed_query_value(key, options, default):
+    choice = st.query_params.get(key, default)
+    return choice if choice in options else default
+
+
+def save_preferences():
+    st.query_params.lang = st.session_state.site_lang
+    st.query_params.theme = st.session_state.site_theme
+
+
+def preferences():
+    if "site_lang" not in st.session_state:
+        st.session_state.site_lang = allowed_query_value("lang", ("en", "ar"), "en")
+    if "site_theme" not in st.session_state:
+        st.session_state.site_theme = allowed_query_value("theme", ("dark", "light"), "dark")
+    if "browse_settings" not in st.session_state:
+        st.session_state.browse_settings = DISCOVER_DEFAULTS.copy()
+    return st.session_state.site_lang, st.session_state.site_theme
+
+
+def retry_live():
+    st.session_state.pop("catalog_issue", None)
+    st.session_state.catalog_page = 1
+
+
+def catalog_message(error, t):
+    key = f"catalog_{error.code}"
+    return t(key if key in COPY else "catalog_unavailable")
+
+
+def current_movie(movie_id, seed=None, *, review=False):
+    st.session_state.movie_id = movie_id
+    st.session_state.movie_seed = seed
+    st.session_state.movie_origin = st.session_state.get("site_nav", "discover")
+    st.session_state.review_open = review
+    st.session_state.review_input = ""
+    st.session_state.pop("review_result", None)
+    st.session_state.pop("fallback_query", None)
+    st.session_state.pop("fallback_movie", None)
+    st.session_state.pop("fallback_selection", None)
+    st.session_state.pop("recommend_open", None)
+
+
+def change_filter(key):
+    settings = st.session_state.browse_settings
+    settings[key] = st.session_state[key]
+    if key == "filter_cert_country":
+        settings["filter_certification"] = None
+        st.session_state["filter_certification"] = None
+    st.session_state.catalog_page = 1
+
+
+def restore_widget(key):
+    if key not in st.session_state:
+        st.session_state[key] = st.session_state.browse_settings[key]
+    return {"key": key, "on_change": change_filter, "args": (key,)}
+
+
+def reset_filters(country=None):
+    settings = DISCOVER_DEFAULTS.copy()
+    if country:
+        settings["catalog_query"] = ""
+        settings["filter_country"] = country
+    else:
+        settings["catalog_query"] = st.session_state.browse_settings["catalog_query"]
+    st.session_state.browse_settings = settings
+    st.session_state.catalog_page = 1
+    for key, value in settings.items():
+        st.session_state[key] = value
+
+
+def choose_option(t, label, key, values, *, optional=True):
+    options = ([None] if optional else []) + list(values)
+    restore = restore_widget(key)
+    if st.session_state[key] not in options:
+        st.session_state[key] = options[0]
+        st.session_state.browse_settings[key] = options[0]
+    return st.selectbox(
+        t(label), options, format_func=lambda value: t("any") if value is None else values[value], **restore,
+    )
+
+
+def counted_filters(local):
+    settings = st.session_state.browse_settings
+    return sum(
+        settings[key] != default
+        for key, default in DISCOVER_DEFAULTS.items()
+        if key.startswith("filter_") and key != "filter_cert_country" and (not local or key in LOCAL_FILTERS)
+    )
+
+
+def request_options(operation, fallback, warnings):
+    try:
+        return operation() or fallback
+    except CatalogError:
+        warnings.append(True)
+        return fallback
+
+
+def render_filters(catalog, legacy, local, locale, t):
+    n = counted_filters(local)
+    warning = []
+    with st.expander(t("filters_count", count=n) if n else t("filters"), key="catalog_filters", icon=":material/tune:"):
+        fallback_genres = legacy.genres(locale) if legacy is not None else {}
+        genres = request_options(lambda: catalog.genres(locale), fallback_genres, warning)
+        genre_widget = restore_widget("filter_genres")
+        selected = [value for value in st.session_state.filter_genres if value in genres]
+        if selected != st.session_state.filter_genres:
+            st.session_state.filter_genres = selected
+            st.session_state.browse_settings["filter_genres"] = selected
+        st.multiselect(t("genres"), genres, format_func=genres.get, placeholder=t("any"), **genre_widget)
+        with st.container(key="year-filters"):
+            year_start, year_end, popularity = st.columns(3)
+            year_start.number_input(t("year_from"), min_value=1870, max_value=2200, value=None,
+                                    step=1, **restore_widget("filter_year_from"))
+            year_end.number_input(t("year_to"), min_value=1870, max_value=2200, value=None,
+                                  step=1, **restore_widget("filter_year_to"))
+            popularity.number_input(t("min_popularity"), min_value=0.0, value=None, step=1.0,
+                                    help=t("popularity_help"), **restore_widget("filter_popularity"))
+        start, end = st.columns(2)
+        start.date_input(t("date_from"), value=None, min_value=date(1870, 1, 1), max_value=date(2200, 12, 31),
+                         format="YYYY-MM-DD", **restore_widget("filter_date_from"))
+        end.date_input(t("date_to"), value=None, min_value=date(1870, 1, 1), max_value=date(2200, 12, 31),
+                       format="YYYY-MM-DD", **restore_widget("filter_date_to"))
+        if not local:
+            english = locale == "en-US"
+            countries = request_options(lambda: catalog.countries(locale), {"US": "United States" if english else "الولايات المتحدة",
+                                         "EG": "Egypt" if english else "مصر"}, warning)
+            countries = dict(sorted(countries.items(), key=lambda item: item[1].casefold()))
+            languages = request_options(lambda: catalog.languages(locale), {"en": "English" if english else "الإنجليزية",
+                                         "ar": "Arabic" if english else "العربية"}, warning)
+            languages = dict(sorted(languages.items(), key=lambda item: item[1].casefold()))
+            country_column, rating_column = st.columns(2)
+            with country_column:
+                choose_option(t, "country", "filter_country", countries)
+            rating_column.number_input(t("min_rating"), min_value=0.0, max_value=10.0, value=None,
+                                       step=0.5, **restore_widget("filter_min_rating"))
+            spoken, original = st.columns(2)
+            with spoken:
+                choose_option(t, "spoken_language", "filter_spoken_language", languages)
+            with original:
+                choose_option(t, "original_language", "filter_original_language", languages)
+            certificate_country, certificate = st.columns(2)
+            with certificate_country:
+                country = choose_option(t, "cert_country", "filter_cert_country", countries, optional=False)
+            names = request_options(lambda: catalog.certifications(country), (), warning)
+            with certificate:
+                choose_option(t, "certification", "filter_certification", dict(zip(names, names)))
+        else:
+            st.caption(t("local_filters"))
+        if warning:
+            st.caption(t("options_unavailable"))
+        st.button(t("clear"), key="clear_filters", on_click=reset_filters)
+
+
+def build_filters(local):
+    settings = st.session_state.browse_settings
+    year_from, year_to = settings["filter_year_from"], settings["filter_year_to"]
+    date_from, date_to = settings["filter_date_from"], settings["filter_date_to"]
+    start = max(date_from or date.min, date(year_from, 1, 1) if year_from else date.min)
+    end = min(date_to or date.max, date(year_to, 12, 31) if year_to else date.max)
+    if start > end:
+        raise ValueError("Invalid release range")
+    return MovieFilters(
+        genre_ids=tuple(settings["filter_genres"]), country="" if local else settings["filter_country"] or "",
+        year_from=year_from, year_to=year_to,
+        min_rating=None if local else settings["filter_min_rating"],
+        certification="" if local else settings["filter_certification"] or "",
+        certification_country=settings["filter_cert_country"],
+        spoken_language="" if local else settings["filter_spoken_language"] or "",
+        original_language="" if local else settings["filter_original_language"] or "",
+        min_popularity=settings["filter_popularity"],
+        date_from=date_from.isoformat() if date_from else "", date_to=date_to.isoformat() if date_to else "",
+        sort_by=settings["catalog_sort"],
+    )
+
+
+def turn_page(page):
+    st.session_state.catalog_page = page
+
+
+def render_discovery(catalog, live, legacy, locale, t):
+    if catalog is None:
+        heading(t("discover_heading"), level=1)
+        st.error(t("catalog_unavailable"))
+        return
+
+    local = catalog is legacy
+    issue = st.session_state.get("catalog_issue")
+    if issue:
+        st.warning(t(issue))
+        st.button(t("retry_live"), key="catalog_live_retry", on_click=retry_live)
+    settings = st.session_state.browse_settings
+    query = settings["catalog_query"].strip()
+    page = st.session_state.get("catalog_page", 1)
+    default_landing = page == 1 and not query and not counted_filters(local) and settings["catalog_sort"] == "relevance"
+    result = None
+    feature = None
+    if default_landing:
+        result = browse(catalog, legacy, local, query, page, locale, t, landing=True)
+        if result and result.movies:
+            feature = next((movie for movie in result.movies if movie.backdrop_url), result.movies[0])
+            render_hero(feature, t, current_movie)
+
+    with st.container(key="discover-section"):
+        top, source = st.columns([1.8, 1], vertical_alignment="center")
+        with top:
+            heading(t("discover_heading"), level=2 if feature else 1, css_class="section-title discover-heading")
+        label = t("local_source", count=legacy.count) if local else t("live_source")
+        source.html(f'<p class="catalog-source"><span aria-hidden="true"></span>{escape(label)}</p>')
+
+    with st.container(key="discover-controls"):
+        search, sorts, egypt = st.columns([2.4, 1.25, 1], vertical_alignment="bottom")
+        search.text_input(t("search"), placeholder=t("search_placeholder"), icon=":material/search:",
+                          **restore_widget("catalog_query"))
+        sort_options = ("relevance",) + SORTS if query else (
+            ("relevance",) + SORTS[1:] if settings["catalog_sort"] == "relevance" else SORTS
+        )
+        if not local:
+            sort_options += ("vote_average.desc",)
+        with sorts:
+            choose_option(t, "sort", "catalog_sort", {
+                key: t("popularity.desc" if key == "relevance" and not query else key)
+                for key in sort_options
+            }, optional=False)
+        egypt.button(
+            t("egypt"), key="catalog_egypt", width="stretch", disabled=local, icon=":material/local_movies:",
+            help=t("egypt_unavailable") if local else None, on_click=reset_filters, args=("EG",),
+        )
+        render_filters(catalog, legacy, local, locale, t)
+    if query:
+        heading(t("search_results"), css_class="section-title results-heading")
+    if not default_landing:
+        result = browse(catalog, legacy, local, query, page, locale, t)
+    if result is None:
+        return
+
+    if result.notice == "partial_results":
+        st.caption(t("partial_next" if result.has_next else "partial"))
+    if result.movies:
+        render_cards(result.movies, t, "catalog", current_movie)
+    else:
+        st.info(t("no_films"))
+    if result.has_next or page > 1:
+        with st.container(key="catalog-pagination"):
+            previous, info, following = st.columns([1, 1, 1], vertical_alignment="center")
+            previous.button(t("previous"), key="catalog_prev", width="stretch", disabled=page <= 1,
+                            on_click=turn_page, args=(page - 1,))
+            info.html(f'<p class="page-number">{escape(t("page", number=page))}</p>')
+            following.button(t("next"), key="catalog_next", width="stretch", disabled=not result.has_next,
+                             on_click=turn_page, args=(page + 1,))
+
+
+def browse(catalog, legacy, local, query, page, locale, t, *, landing=False):
+    try:
+        filters = build_filters(local)
+    except ValueError:
+        st.warning(t("range_error"))
+        return None
+    try:
+        with catalog_loading(t("browse_spinner"), "hero" if landing else "grid"):
+            return catalog.browse(query, filters, page=page, locale=locale)
+    except CatalogError as error:
+        if not local and legacy is not None and error.code in LIVE_ERRORS:
+            key = f"catalog_{error.code}"
+            st.session_state.catalog_issue = key if key in COPY else "catalog_unavailable"
+            st.session_state.catalog_page = 1
+            st.rerun()
+        st.error(catalog_message(error, t))
         return None
 
-    with open(MODELS_DIR / "sentiment_vectorizer.pkl", "rb") as f:
-        sent_vectorizer = pickle.load(f)
-    with open(MODELS_DIR / "sentiment_model.pkl", "rb") as f:
-        sent_model = pickle.load(f)
-    with open(MODELS_DIR / "movies_clean.pkl", "rb") as f:
-        movies_df = pickle.load(f)
-    with open(MODELS_DIR / "movies_tfidf_matrix.pkl", "rb") as f:
-        combined_matrix = pickle.load(f)
-    with open(MODELS_DIR / "movies_genre_matrix.pkl", "rb") as f:
-        genre_matrix = pickle.load(f)
-    with open(MODELS_DIR / "evaluation_summary.json", "r", encoding="utf-8") as f:
-        eval_summary = json.load(f)
 
-    return sent_vectorizer, sent_model, movies_df, combined_matrix, genre_matrix, eval_summary
+def localized_names(catalog, locale, movie):
+    warnings = []
+    countries = request_options(lambda: catalog.countries(locale), {}, warnings) if movie.origin_countries else {}
+    languages = request_options(lambda: catalog.languages(locale), {}, warnings) if movie.spoken_languages or movie.original_language else {}
+    return countries, languages
 
 
-def set_sample_review(text: str) -> None:
+def render_movie_details(movie, catalog, locale, t):
+    missing_translation = locale.startswith("ar") and movie.overview and not movie.overview_ar and not has_arabic(movie.overview)
+    translation_notice = f'<p class="translation-note">{escape(t("translation_missing"))}</p>' if missing_translation else ""
+    original = (
+        f'<p class="original-title">{escape(t("alternate_title"))} {bidi(movie.original_title)}</p>'
+        if movie.original_title and movie.original_title != movie.title else ""
+    )
+    countries, languages = localized_names(catalog, locale, movie)
+    certifications = [(countries.get(region, region), value) for region, value in movie.certifications]
+    rating = (
+        f'{movie.rating:.1f}/10 ({t("vote_count", number=movie.vote_count)})' if movie.rating is not None else ""
+    )
+    fields = (
+        ("release_date", movie.release_date),
+        ("runtime", t("minutes", number=movie.runtime) if movie.runtime else ""),
+        ("rating", rating),
+        ("director", movie.director),
+        ("country", ", ".join(countries.get(code, code) for code in movie.origin_countries)),
+        ("original_language", languages.get(movie.original_language, movie.original_language)),
+        ("spoken_language", ", ".join(languages.get(code, code) for code in movie.spoken_languages)),
+        ("popularity", f"{movie.popularity:.1f}" if movie.popularity is not None else ""),
+    )
+    facts = "".join(
+        f'<div><dt>{escape(t(key))}</dt><dd>{bidi(value or t("metadata_missing"))}</dd></div>'
+        for key, value in fields
+    )
+    render_details(movie, t, facts, original, translation_notice, certifications)
+
+
+def get_movie(catalog, legacy, movie_id, locale, t):
+    try:
+        with catalog_loading(t("details_spinner"), "detail"):
+            movie = catalog.details(movie_id, locale=locale)
+        if movie is None:
+            st.info(t("catalog_not_found"))
+        return movie
+    except CatalogError as error:
+        if catalog is not legacy and legacy is not None:
+            try:
+                movie = legacy.details(movie_id, locale=locale)
+                if movie:
+                    st.warning(catalog_message(error, t))
+                    st.caption(t("details_fallback"))
+                    return movie
+            except CatalogError:
+                pass
+        movie = st.session_state.get("movie_seed")
+        st.warning(catalog_message(error, t))
+        if movie:
+            st.caption(t("details_fallback"))
+        return movie
+
+
+def render_recommendations(movie, live, legacy, locale, t):
+    heading(t("similar"))
+    try:
+        with catalog_loading(t("recommend_spinner")):
+            movies, source = recommend(movie, live, legacy, locale)
+    except CatalogError as error:
+        st.warning(catalog_message(error, t))
+        return
+    if not movies:
+        st.info(t("recs_empty"))
+        return
+    if source in {"tmdb", "legacy"}:
+        st.caption(t(f"recs_{source}"))
+    render_cards(movies[:5], t, "recommendation", current_movie)
+
+
+def clear_fallback():
+    st.session_state.pop("fallback_selection", None)
+
+
+def clear_review_result():
+    st.session_state.pop("review_result", None)
+    clear_fallback()
+
+
+def set_review_example(text):
     st.session_state.review_input = text
+    clear_review_result()
 
 
-def format_poster_url(raw_url: str) -> str:
-    url = str(raw_url or "").strip()
-    if not url or url.lower() == "nan":
-        return ""
-    return url.replace("/t/p/w500/", "/t/p/w342/")
-
-
-def render_poster_html(poster_url: str, title: str, css_class: str) -> str:
-    safe_title = html.escape(title, quote=True)
-    clean_url = format_poster_url(poster_url)
-    if not clean_url:
-        return (
-            f'<div class="{css_class}">'
-            f'<div class="poster-fallback" style="display:flex;">No poster</div>'
-            f'</div>'
-        )
-    safe_url = html.escape(clean_url, quote=True)
-    return (
-        f'<div class="{css_class}">'
-        f'<img src="{safe_url}" alt="{safe_title}" loading="lazy" '
-        f'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';">'
-        f'<div class="poster-fallback">No poster</div>'
-        f'</div>'
-    )
-
-
-def render_meta_items(row: pd.Series) -> str:
-    items: list[str] = []
-    if str(row.get("year", "")).strip():
-        items.append(f"<span>Released {html.escape(str(row['year']))}</span>")
-    runtime = int(row.get("runtime", 0) or 0)
-    if runtime > 0:
-        items.append(f"<span>{runtime} min</span>")
-    cert = str(row.get("certification", "")).strip()
-    if cert and cert.lower() != "nan":
-        items.append(f"<span>Rated {html.escape(cert)}</span>")
-    director = str(row.get("director", "")).strip()
-    if director and director.lower() != "nan":
-        items.append(f"<span>Dir. {html.escape(director)}</span>")
-    return "".join(items)
-
-
-def render_genre_tags(genres_display: str) -> str:
-    parts = [g.strip() for g in str(genres_display).split(",") if g.strip()]
-    return "".join(f'<span class="genre-tag">{html.escape(g)}</span>' for g in parts[:5])
-
-
-def render_selected_preview(row: pd.Series) -> None:
-    poster_html = render_poster_html(row["poster_url"], row["title_display"], "poster-box")
-    title = html.escape(str(row["title_display"]))
-    meta_html = render_meta_items(row)
-    genres_html = render_genre_tags(row["genres_display"])
-    overview = html.escape(str(row["overview"]))
-
-    markup = (
-        f'<div class="preview-sheet">'
-        f'{poster_html}'
-        f'<div style="flex:1;min-width:0;">'
-        f'<h3 class="film-title">{title}</h3>'
-        f'<div class="film-meta">{meta_html}</div>'
-        f'<div class="genre-row">{genres_html}</div>'
-        f'<p class="film-overview">{overview}</p>'
-        f'</div>'
-        f'</div>'
-    )
-    st.markdown(markup, unsafe_allow_html=True)
-
-
-def render_recommendations(recs: pd.DataFrame, basis_title: str) -> None:
-    st.markdown(
-        f'<h3 class="section-heading">Five films matched to {html.escape(basis_title)}</h3>',
-        unsafe_allow_html=True,
-    )
-
-    rows_html: list[str] = []
-    for rank, (_, row) in enumerate(recs.iterrows(), start=1):
-        poster_html = render_poster_html(row["poster_url"], row["title_display"], "rec-poster")
-        title = html.escape(str(row["title_display"]))
-        meta_html = render_meta_items(row)
-        genres_html = render_genre_tags(row["genres_display"])
-        overview_text = str(row["overview"])
-        if len(overview_text) > 260:
-            overview_text = overview_text[:257].rstrip() + "..."
-        overview = html.escape(overview_text)
-
-        cosine_val = float(row["similarity"])
-        genre_val = float(row["genre_match"])
-        bar_width = min(100, max(6, round(cosine_val * 100)))
-
-        rows_html.append(
-            f'<div class="rec-row">'
-            f'{poster_html}'
-            f'<div class="rec-body">'
-            f'<div class="rec-title-line">'
-            f'<span class="rec-rank">#{rank}</span>'
-            f'<span class="rec-title">{title}</span>'
-            f'</div>'
-            f'<div class="film-meta">{meta_html}</div>'
-            f'<div class="genre-row">{genres_html}</div>'
-            f'<p class="film-overview">{overview}</p>'
-            f'</div>'
-            f'<div class="rec-scores">'
-            f'<div class="score-main">{cosine_val:.0%}</div>'
-            f'<div class="score-label">Content similarity</div>'
-            f'<div class="score-bar-track"><div class="score-bar-fill" style="width:{bar_width}%;"></div></div>'
-            f'<div class="score-sub">Genre match: {genre_val:.0%}</div>'
-            f'</div>'
-            f'</div>'
-        )
-
-    st.markdown(f'<div class="rec-list">{"".join(rows_html)}</div>', unsafe_allow_html=True)
-    st.caption(
-        "Matched by story, keywords, director, and genres, excluding the movie you selected."
-    )
-
-
-def movie_picker(
-    movies_df: pd.DataFrame,
-    search_key: str,
-    select_key: str,
-    label: str,
-    default_title: str,
-    exclude_title: str | None = None,
-) -> str | None:
-    query = st.text_input(
-        "Search movie title",
-        key=search_key,
-        placeholder="Type a title (e.g. Dune: Part Two, Avatar, Oppenheimer, Inside Out 2)...",
-    )
-    options = search_movie_titles(query, movies_df, limit=120, exclude_title=exclude_title)
+def choose_fallback_movie(movie, catalog, live, legacy, locale, t):
+    query = st.text_input(t("other_search"), key="fallback_query", placeholder=t("search_placeholder"), on_change=clear_fallback)
+    try:
+        page = catalog.browse(query, MovieFilters(), page=1, locale=locale)
+    except CatalogError as error:
+        st.warning(catalog_message(error, t))
+        if legacy is None or catalog is legacy:
+            return
+        try:
+            page = legacy.browse(query, MovieFilters(), page=1, locale=locale)
+        except CatalogError as fallback_error:
+            st.warning(catalog_message(fallback_error, t))
+            return
+    options = {candidate.id: candidate for candidate in page.movies if candidate.id != movie.id}
     if not options:
-        st.info("No films match that title. Clear the search box or try another keyword.")
-        return None
-
-    default_idx = options.index(default_title) if default_title in options else 0
-    return st.selectbox(label, options=options, index=default_idx, key=select_key)
-
-
-def main() -> None:
-    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
-
-    artifacts = load_artifacts()
-    if artifacts is None:
-        st.error("Trained model files were not found in `models/`. Run `python train_models.py` first.")
-        st.stop()
-
-    sent_vectorizer, sent_model, movies_df, combined_matrix, genre_matrix, eval_summary = artifacts
-
-    st.markdown(
-        f'<div class="masthead">'
-        f'<div>'
-        f'<h1 class="masthead-title">Film Recommender</h1>'
-        f'<p class="masthead-sub">Write a short review of a movie you watched and discover similar picks</p>'
-        f'</div>'
-        f'<div class="masthead-count">{eval_summary["movie_count"]:,} movies in catalog</div>'
-        f'</div>',
-        unsafe_allow_html=True,
+        st.info(t("other_empty"))
+        return
+    selected = st.selectbox(
+        t("other_film"), options, key="fallback_movie", on_change=clear_fallback,
+        format_func=lambda movie_id: f'{options[movie_id].title} ({options[movie_id].release_date[:4]})'
+        if options[movie_id].release_date else options[movie_id].title,
     )
+    if st.button(t("recommend"), key="fallback_recommend", type="primary"):
+        st.session_state.fallback_selection = selected
+    if st.session_state.get("fallback_selection") == selected:
+        render_recommendations(options[selected], live, legacy, locale, t)
 
-    if "review_input" not in st.session_state:
-        st.session_state.review_input = ""
-    if "analysis_result" not in st.session_state:
-        st.session_state.analysis_result = None
 
-    tab_app, tab_eval = st.tabs(["Discover & Recommend", "Model Evaluation"])
+def render_review(movie, catalog, live, legacy, locale, t):
+    heading(t("review_heading"))
+    analysis_available = any(load_sentiment(language) is not None for language in ("en", "ar"))
+    st.caption(t("review_help" if analysis_available else "review_help_model_missing"))
+    if analysis_available:
+        with st.expander(t("review_examples")):
+            positive, negative = st.columns(2)
+            positive.button(t("positive_example"), key="review_example_positive", on_click=set_review_example,
+                            args=(t("positive_example_text"),))
+            negative.button(t("negative_example"), key="review_example_negative", on_click=set_review_example,
+                            args=(t("negative_example_text"),))
+    review = st.text_area(
+        t("review_field"), key="review_input", max_chars=4000, placeholder=t("review_placeholder"),
+        on_change=clear_review_result,
+    )
+    if st.button(t("analyze"), key="analyze_review", type="primary", disabled=not analysis_available):
+        clear_review_result()
+        if not review.strip():
+            st.warning(t("review_empty"))
+        else:
+            try:
+                st.session_state.review_result = analyze_review(review)
+            except LookupError:
+                st.warning(t("review_language_missing"))
+            except ValueError:
+                st.warning(t("review_unsupported"))
+    result = st.session_state.get("review_result")
+    if result is None:
+        return
+    sentiment, confidence = result
+    details = f'<p>{escape(t("confidence", number=confidence))}</p>' if confidence is not None else ""
+    if sentiment == "negative":
+        details += f'<p>{escape(t("choose_other"))}</p>'
+    st.html(
+        f'<div class="review-verdict verdict-{sentiment}">'
+        f'<h3>{escape(t(f"verdict_{sentiment}"))}</h3>{details}</div>'
+    )
+    if sentiment == "positive":
+        render_recommendations(movie, live, legacy, locale, t)
+    else:
+        choose_fallback_movie(movie, catalog, live, legacy, locale, t)
 
-    with tab_app:
-        col_input, col_preview = st.columns([1.05, 1.0], gap="large")
 
-        with col_input:
-            st.markdown('<h2 class="section-heading">Select a film & write a review</h2>', unsafe_allow_html=True)
-            selected_movie = movie_picker(
-                movies_df,
-                search_key="watched_search",
-                select_key="watched_select",
-                label="Choose a film you watched",
-                default_title="Avatar",
-            )
-
-            sample_c1, sample_c2 = st.columns(2)
-            with sample_c1:
-                st.button(
-                    "Positive example",
-                    width="stretch",
-                    on_click=set_sample_review,
-                    args=("I really loved this movie! Incredible world-building, strong story, and great performances.",),
-                )
-            with sample_c2:
-                st.button(
-                    "Negative example",
-                    width="stretch",
-                    on_click=set_sample_review,
-                    args=("This movie was not good at all. Slow pacing, dull characters, and a waste of time.",),
-                )
-
-            review_text = st.text_area(
-                "Short review in English",
-                key="review_input",
-                height=115,
-                placeholder="Write what you thought of the movie in English...",
-            )
-
-            analyze_clicked = st.button(
-                "Analyze review",
-                type="primary",
-                width="stretch",
-                disabled=(selected_movie is None),
-            )
-
-            if analyze_clicked and selected_movie is not None:
-                try:
-                    sentiment, confidence = predict_sentiment(review_text, sent_vectorizer, sent_model)
-                    st.session_state.analysis_result = {
-                        "watched_movie": selected_movie,
-                        "sentiment": sentiment,
-                        "confidence": confidence,
-                    }
-                except ValueError as err:
-                    st.warning(str(err))
-                    st.session_state.analysis_result = None
-
-        with col_preview:
-            st.markdown('<h2 class="section-heading">Selected film</h2>', unsafe_allow_html=True)
-            if selected_movie is not None:
-                movie_row = movies_df[movies_df["title_display"] == selected_movie].iloc[0]
-                render_selected_preview(movie_row)
-
-        result = st.session_state.analysis_result
-        if result is not None:
-            st.divider()
-            watched = html.escape(result["watched_movie"])
-            conf_str = f"{result['confidence']:.1%}"
-
-            if result["sentiment"] == "positive":
-                st.markdown(
-                    f'<div class="verdict-box verdict-pos">'
-                    f'<p class="verdict-title">Positive reaction detected ({conf_str} confidence)</p>'
-                    f'<p class="verdict-desc">Because you enjoyed <strong>{watched}</strong>, here are five similar films based on description and genre.</p>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-                recs = get_recommendations(
-                    result["watched_movie"], movies_df, combined_matrix, genre_matrix, top_n=5
-                )
-                render_recommendations(recs, result["watched_movie"])
-            else:
-                st.markdown(
-                    f'<div class="verdict-box verdict-neg">'
-                    f'<p class="verdict-title">Negative reaction detected ({conf_str} confidence)</p>'
-                    f'<p class="verdict-desc">Since you did not enjoy <strong>{watched}</strong>, choose another film you liked below to base your five recommendations on.</p>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-                enjoyed_movie = movie_picker(
-                    movies_df,
-                    search_key="fallback_search",
-                    select_key="fallback_select",
-                    label="Choose another film you enjoyed",
-                    default_title="The Dark Knight",
-                    exclude_title=result["watched_movie"],
-                )
-                if enjoyed_movie is not None:
-                    if st.button("Recommend 5 films", type="primary"):
-                        recs = get_recommendations(
-                            enjoyed_movie, movies_df, combined_matrix, genre_matrix, top_n=5
-                        )
-                        render_recommendations(recs, enjoyed_movie)
-
-    with tab_eval:
-        metrics = eval_summary["sentiment_metrics"]
-        st.markdown('<h2 class="section-heading">Sentiment classifier evaluation</h2>', unsafe_allow_html=True)
-        st.caption(
-            f"Term Frequency-Inverse Document Frequency (30,000 word & pair features) + Logistic Regression trained on {metrics['train_samples']:,} IMDB reviews "
-            f"and tested on {metrics['test_samples']:,} held-out reviews."
+def render_detail(catalog, live, legacy, movie_id, locale, t, *, back_label="back"):
+    st.button(t(back_label), key="details_back", type="tertiary", on_click=current_movie, args=(None,))
+    if catalog is None:
+        st.error(t("catalog_unavailable"))
+        return
+    movie = get_movie(catalog, legacy, movie_id, locale, t)
+    if movie is None:
+        return
+    render_movie_details(movie, catalog, locale, t)
+    review_open = st.session_state.get("review_open", False)
+    recommend_open = st.session_state.get("recommend_open", False)
+    with st.container(key="film-detail-actions"):
+        similar, review = st.columns([1, 1.5])
+        similar.button(
+            t("similar"), key="details_similar", type="primary" if not review_open else "secondary",
+            on_click=st.session_state.update, kwargs={"recommend_open": True, "review_open": False},
         )
+        review.button(
+            t("review_cta"), key="details_review", type="primary" if review_open else "secondary",
+            on_click=st.session_state.update, kwargs={"review_open": True, "recommend_open": False},
+        )
+    if review_open:
+        with st.container(key="film-review"):
+            render_review(movie, catalog, live, legacy, locale, t)
+    elif recommend_open:
+        render_recommendations(movie, live, legacy, locale, t)
 
-        m1, m2 = st.columns(2)
-        m1.metric("Accuracy", f"{metrics['accuracy']:.2%}")
-        m2.metric("F1-Score", f"{metrics['f1_score']:.2%}")
+
+def render_evaluation(t):
+    summary = evaluation_summary()
+    with st.container(key="film-evaluation"):
+        st.html(
+            f'<header class="evaluation-intro"><h1>{escape(t("eval_heading"))}</h1></header>'
+        )
+        for title, description, key in (
+            ("eval_arabic", "eval_description_arabic", "arabic_sentiment_metrics"),
+            ("eval_english", "eval_description", "sentiment_metrics"),
+        ):
+            heading(t(title))
+            metrics = summary.get(key)
+            if not metrics:
+                st.info(t("eval_missing"))
+                continue
+            st.caption(t(description, train=metrics["train_samples"], test=metrics["test_samples"],
+                         folds=metrics.get("folds")))
+            accuracy, f1 = st.columns(2)
+            with accuracy:
+                render_metric(t("accuracy"), metrics["accuracy"])
+            with f1:
+                render_metric(t("f1"), metrics["f1_score"])
+
+
+def render_metric(label, value):
+    st.metric(label, f"{value:.2%}")
+    st.html(f'<meter class="evaluation-meter" aria-hidden="true" min="0" max="1" value="{value}"></meter>')
+
+
+def main():
+    language, theme = preferences()
+    t = partial(translate, language=language)
+    locale = "ar-EG" if language == "ar" else "en-US"
+    st.set_page_config(page_title=t("brand"), layout="wide")
+    navigation = st.session_state.get("site_nav", "discover")
+    movie_origin = st.session_state.get("movie_origin", "discover")
+    movie_id = st.session_state.get("movie_id") if movie_origin == navigation else None
+    screen = navigation
+    if navigation == "discover":
+        screen = f"film-{movie_id}" if movie_id else f'discover-{st.session_state.get("catalog_page", 1)}'
+    elif navigation == "for_you":
+        screen = f"personal-detail-{movie_id}" if movie_id else f"personal-{personal_step()}"
+    install_styles(language, theme, screen)
+    render_masthead(t, save_preferences, home_language=language, home_theme=theme)
+    if navigation == "evaluation":
+        render_evaluation(t)
+    else:
+        legacy = load_legacy()
+        live = None if st.session_state.get("catalog_issue") else load_live(legacy)
+        catalog = live or legacy
+        if movie_id:
+            back_label = "personal_back_results" if navigation == "for_you" else "back"
+            render_detail(catalog, live, legacy, movie_id, locale, t, back_label=back_label)
+        elif navigation == "for_you":
+            render_personal(t, locale, live, legacy, current_movie, catalog_message)
+        else:
+            render_discovery(catalog, live, legacy, locale, t)
+    if not (movie_id and st.session_state.get("review_open")):
+        render_credits(t)
 
 
 if __name__ == "__main__":
